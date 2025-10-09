@@ -37,19 +37,40 @@ public:
     }
 };
 
+class Restriction {
+public:
+    int T; // Tiempo en segundos
+    chrono::steady_clock::time_point startTime;
+    Restriction(int t) : T(t), startTime(chrono::steady_clock::now()) {}
+
+    void reset() {
+        startTime = chrono::steady_clock::now();
+    }
+
+    bool tiempoExcedido() {
+        auto ahora = chrono::steady_clock::now();
+        auto transcurrido = chrono::duration_cast<chrono::seconds>(ahora - startTime).count();
+        return transcurrido >= T;
+    }
+};
+
 class SimulationBridge {
     vector<thread> carThreads;
     mutex mtx;
     int K;
+    int T;
     int llegadaNorte;
     int llegadaSur;
     int norteEsperando = 0;
     int surEsperando = 0;
     bool direccionNorte = true; // true: Norte, false: Sur
 
+    Restriction Norte;
+    Restriction Sur;
+
 public:
-    SimulationBridge(int K, int llegadaNorte, int llegadaSur)
-        : K(K), llegadaNorte(llegadaNorte), llegadaSur(llegadaSur) {}
+    SimulationBridge(int K, int T, int llegadaNorte, int llegadaSur)
+        : K(K), T(T), llegadaNorte(llegadaNorte), llegadaSur(llegadaSur), Norte(T), Sur(T) {}
 
     void autoLlega(Car* car, bool esNorte) {
         {
@@ -85,6 +106,8 @@ public:
         int totalNorte = 0, totalSur = 0;
         int id = 0;
         bool autosDisponibles = true;
+        Norte.reset();
+        Sur.reset();
         while (autosDisponibles) {
             // Evitar crasheos por límite de threads
             if (carThreads.size() > std::thread::hardware_concurrency() * 10) {
@@ -114,11 +137,20 @@ public:
 
             // Cambiar dirección si lote completado
             {
+                /*
                 lock_guard<mutex> lock(mtx);
                 if (direccionNorte && (totalNorte % K == 0) && totalNorte > 0) {
                     direccionNorte = false;
                 } else if (!direccionNorte && (totalSur % K == 0) && totalSur > 0) {
                     direccionNorte = true;
+                }*/
+               lock_guard<mutex> lock(mtx);
+                if (direccionNorte && Norte.tiempoExcedido()) {
+                    direccionNorte = false;
+                    Sur.reset();
+                } else if (!direccionNorte && Sur.tiempoExcedido()) {
+                    direccionNorte = true;
+                    Norte.reset();
                 }
             }
 
@@ -136,10 +168,13 @@ public:
 };
 
 int main() {
-    int K = 7; // Límite de lote
+    int K = 25; // Límite de lote
+    int T; // Tiempo en segundos para cambiar de lote
     int llegadaNorte = 6; // Vehículos por segundo desde el Norte
     int llegadaSur = 3; // Vehículos por segundo desde el Sur
-    SimulationBridge simulation(K, llegadaNorte, llegadaSur);
+     cout << "Ingrese el tiempo T (en segundos) para cambiar de lote: ";
+    cin >> T;
+    SimulationBridge simulation(K, T, llegadaNorte, llegadaSur);
     simulation.run();
     return 0;
 }
